@@ -1,21 +1,15 @@
-import numpy as np
-import pandas as pd
-import os
 from utils import *
-from sklearn.model_selection import StratifiedKFold, KFold
+from sklearn.model_selection import KFold
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
-from torch.optim import Adam, RMSprop
+from torch.optim import Adam
 # from transformers import DebertaV2TokenizerFast, DebertaV2Model, DebertaV2Config
-from transformers import AutoModel, AutoConfig, AutoTokenizer
+from transformers import AutoTokenizer
 from model import Eyettention
-from sklearn.preprocessing import LabelEncoder, OneHotEncoder
-from torch.nn.functional import cross_entropy, softmax
+from sklearn.preprocessing import LabelEncoder
 from collections import deque
 import pickle
-import json
-import matplotlib.pyplot as plt
 import argparse
 
 
@@ -109,8 +103,7 @@ if __name__ == '__main__':
     # Make list with reader index
     reader_list = load_copco_participant_group('L1, dyslexic')
 
-    # Make list with sentence index
-    # if you didn't create sn_key, use "sentenceid" instead:
+    # Make list with sentence index"
     sn_list = (
         eyemovement_df.loc[
             eyemovement_df["RECORDING_SESSION_LABEL"].isin(reader_list),
@@ -121,6 +114,7 @@ if __name__ == '__main__':
         .tolist()
     )
     print (len(sn_list))
+
 
     # Split training & test sets by text or reader, depending on configuration
     if args.test_mode == 'text':
@@ -136,7 +130,7 @@ if __name__ == '__main__':
     # for scanpath generation
     sp_dnn_list = []
     sp_human_list = []
-    # ... (rest of your loop continues here, all at the same 4-space indent)
+
 
     for train_idx, test_idx in kf.split(split_list):
         loss_dict = {'val_loss':[], 'train_loss':[], 'test_ll':[], 'test_AUC':[]}
@@ -239,6 +233,7 @@ if __name__ == '__main__':
 
                 #prepare label and mask
                 pad_mask, label = load_label(sp_pos, cf, le, device)
+
                 loss = nn.CrossEntropyLoss(reduction="none")
 
 
@@ -246,13 +241,13 @@ if __name__ == '__main__':
                 loss_per_step = loss_fn(dnn_out, label)  # shape [B, T-1] or [B, T] depending on your code
 
                 if episode_i == 0 and counter == 1:  # first batch only
-                    print("mean loss on non-pad:", loss_per_step[~pad_mask].mean().item())
-                    print("mean loss on pad:", loss_per_step[pad_mask].mean().item())
-                    print("fraction pad steps:", pad_mask.float().mean().item())
+                    # print("mean loss on non-pad:", loss_per_step[~pad_mask].mean().item())
+                    # print("mean loss on pad:", loss_per_step[pad_mask].mean().item())
+                    # print("fraction pad steps:", pad_mask.float().mean().item())
 
                     END = cf["max_sn_len"] - 1
                     end_frac = (label[~pad_mask] == END).float().mean().item()
-                    print("END fraction among non-pad targets:", end_frac)
+                    # print("END fraction among non-pad targets:", end_frac)
 
                 batch_error = torch.mean(torch.masked_select(loss(dnn_out, label), ~pad_mask))
                 # backpropagate loss
