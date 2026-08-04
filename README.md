@@ -13,8 +13,6 @@ MoRe extends scanpath generation with reader-group-conditioned routing. The code
 +-- models/
 |   +-- model.py
 |   +-- model_reduced_params.py
-+-- plots/
-|   +-- expert_weights/
 +-- training scripts/
 |   +-- model_runs_celer.py
 |   +-- model_runs_celer_subj.py
