@@ -99,42 +99,57 @@ def annotate_surprisal(sentence : str, lang:str):
 
 def annotate_frequency(data_file:str, corpus:str):
 
-    # df with the data to be annotated
-    word_df = pd.read_csv(data_file)
-
     # # the lang is selected based on the dataset: english for celer, danish for copco
     if corpus == 'copco':
         lang = 'da'
+        # df with the data to be annotated
+        word_df = pd.read_csv(data_file)
+        # make a list of sentence ids available in the dataset
+        sentence_id_list = word_df['sentenceid'].values.tolist()
+
+        # construct a dict{sent_id:sent}
+        dict_sentid_sent = dict(
+            map(lambda sent_id: (sent_id, word_df.loc[word_df['sentenceid'] == sent_id, 'sentence'].iloc[0]),
+                sentence_id_list))
+        # extract the zipf frequency for all the words in the sentences
+        word_freq = list(map(lambda sentence_words: list(
+            map(lambda word: zipf_frequency(word.strip(string.punctuation), lang, wordlist='best', minimum=0.0),
+                sentence_words)), map(lambda value: value.split(), dict_sentid_sent.values())))
+
+        # replace 0s (punctuation) with NaN values
+        word_freq = list(map(lambda freq_list: list(map(lambda x: None if x == 0 else x, freq_list)), word_freq))
+        word_df['lexical_freq'] = word_freq
+
+        # add surprisal
+        ### Semantic Surprisal ###
+        sem_surpisal = list(
+            map(lambda sentence_words: annotate_surprisal(sentence_words, lang), dict_sentid_sent.values()))
+        word_df['surprisal'] = sem_surpisal
+
+
     elif corpus == "celer":
         lang = 'en'
-
-    #make a list of sentence ids available in the dataset
-    sentence_id_list = word_df['sentenceid'].values.tolist()
-
-    # construct a dict{sent_id:sent}
-    dict_sentid_sent = dict(map(lambda sent_id: (sent_id, word_df.loc[word_df['sentenceid'] == sent_id, 'sentence'].iloc[0]), sentence_id_list))
-
-    # word_lists = list(map(lambda key: dict_sentid_sent[key], dict_sentid_sent))
-
-    ### Lexical Frequency ###
-
-    # extract the zipf frequency for all the words in the sentences
-    word_freq = list(map(lambda sentence_words: list(map(lambda word: zipf_frequency(word.strip(string.punctuation), lang,wordlist='best', minimum=0.0),sentence_words)),map(lambda value: value.split(), dict_sentid_sent.values())))
-
-    # replace 0s (punctuation) with NaN values
-    word_freq = list(map(lambda freq_list: list(map(lambda x: None if x == 0 else x, freq_list)),word_freq))
-    word_df['lexical_freq'] = word_freq
-
-    # add surprisal
-    ### Semantic Surprisal ###
-    sem_surpisal = list(map(lambda sentence_words: annotate_surprisal(sentence_words, lang),  dict_sentid_sent.values()))
-    word_df['surprisal'] = sem_surpisal
+        # df with the data to be annotated
+        word_df = pd.read_csv(data_file, sep = '\t')
+        # extract the list of words from the dataset
+        words = list(word_df['IA_LABEL'])
+        # directly annotate the word frequency
+        word_freq = list(
+            map(lambda word: zipf_frequency(str(word).strip(string.punctuation), lang, wordlist='best', minimum=0.0),
+                words))
+        word_freq = list(map(lambda x: None if x == 0 else x, word_freq))
+        word_df['lexical_freq'] = word_freq
+        # celer is already annotated with surprisal
 
     return word_df
 
-data_file = r'copco_word_info.csv'
-print (annotate_frequency(data_file, 'copco'))
-
+# replace with the paths to the word files for copco/celer
+data_file = 'copco_word_info.csv'
+word_df= annotate_frequency(data_file, 'copco')
+word_df.to_csv(data_file)
+data_file = r'sent_ia.tsv'
+word_df= annotate_frequency(data_file, 'celer')
+word_df.to_csv(data_file,sep = '\t')
 
 
 
