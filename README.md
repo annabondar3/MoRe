@@ -65,7 +65,7 @@ metadata.tsv
 For CopCo, the code expects:
 
 ```text
-new_eyettention_copco_with_groups.csv
+new_copco_with_groups.csv
 copco_word_info.csv
 participant_stats.csv
 ```
