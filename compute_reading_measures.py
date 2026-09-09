@@ -25,6 +25,14 @@ def read_files(corpus:str, word_data_file: str, fix_data_file: str):
     return word_df, fix_df
 
 
+def read_copco_list(list_value):
+    # read a list-valued column from the COPCO word info file
+    # nan is replaced with None because ast.literal_eval cannot read nan
+    if isinstance(list_value, str):
+        return ast.literal_eval(list_value.replace("nan", "None").replace("NaN", "None"))
+    return list_value
+
+
 def compute_reding_measures (corpus, word_df, fix_df):
     """This function computes:
      - first pass regression rate
@@ -70,9 +78,19 @@ def compute_reding_measures (corpus, word_df, fix_df):
         # One row = one word for one reader/trial/sentence.
         copco_word_rows = []
 
+        # create the sentence info dictionary in advance
+        # the key is the sentence id, the value is the row from the word info file
+        sentence_info_dict = {
+            sent_info["sentenceid"]: sent_info
+            for _, sent_info in word_df.iterrows()
+        }
+
+        # add the reader group labels from the fixation file
+        reader_group_cols = [col for col in ["dyslexia", "L1"] if col in fix_df.columns]
+
         # These are the reader/trial/sentence combinations that exist in the fixation file.
         sentence_groups = fix_df[
-            ["RECORDING_SESSION_LABEL", "TRIAL_INDEX", "sentenceid"]
+            ["RECORDING_SESSION_LABEL", "TRIAL_INDEX", "sentenceid"] + reader_group_cols
         ].dropna().drop_duplicates()
 
         for _, group_row in sentence_groups.iterrows():
@@ -81,34 +99,59 @@ def compute_reding_measures (corpus, word_df, fix_df):
             sent_id = int(group_row["sentenceid"])
 
             # Get the sentence-level word information.
-            sent_info = word_df.loc[word_df["sentenceid"] == sent_id]
+            sent_info = sentence_info_dict.get(sent_id)
 
-            if sent_info.empty:
+            if sent_info is None:
                 continue
 
-            sent_info = sent_info.iloc[0]
+            # COPCO sentence text gives the actual words
+            # split without an explicit separator to also split non-breaking spaces
+            words = sent_info["sentence"].split()
 
-            # COPCO sentence text gives the actual words.
-            words = sent_info["sentence"].split(' ')
+            # recompute word lengths from the corrected word split
+            # the stored WORD_LEN list can be misaligned because of non-breaking spaces
+            word_lens = [len(word) for word in words]
 
-            # WORD_LEN is stored as a string like "[2, 4, 8, 2]".
-            word_lens = ast.literal_eval(sent_info["WORD_LEN"])
+            # lexical frequency and surprisal are stored as lists
+            lexical_freqs = read_copco_list(sent_info["lexical_freq"])
+            surprisals = read_copco_list(sent_info["surprisal"])
 
+            # assert len(words) == len(word_lens)
+            # print(words)
+            # print(lexical_freqs)
+            # print(len(words))
+            # print(len(lexical_freqs))
+            # print(len(word_lens))
+
+            # make sure there are no missing values/there is no mismatch
             assert len(words) == len(word_lens)
+            assert len(words) == len(lexical_freqs)
+
+            assert len(words) == len(surprisals)
 
 
-            for word_id, (word, word_len) in enumerate(zip(words, word_lens)):
-                copco_word_rows.append({
+            for word_id, (word, word_len, lexical_freq, surprisal) in enumerate(
+                    zip(words, word_lens, lexical_freqs, surprisals)
+            ):
+                word_row = {
                     "RECORDING_SESSION_LABEL": reader_id,
                     "TRIAL_INDEX": trial_id,
                     "sentenceid": sent_id,
                     "wordid": word_id,
                     "word": word,
                     "WORD_LEN": word_len,
+                    "lexical_freq": lexical_freq,
+                    "surprisal": surprisal,
                     "n_words": sent_info["n_words"],
                     "speechId": sent_info["speechId"],
                     "paragraphId": sent_info["paragraphId"],
-                })
+                }
+
+                # add the reader group labels to each word row
+                for reader_group_col in reader_group_cols:
+                    word_row[reader_group_col] = group_row[reader_group_col]
+
+                copco_word_rows.append(word_row)
 
         copco_word_df = pd.DataFrame(copco_word_rows)
 
@@ -138,20 +181,26 @@ def compute_reding_measures (corpus, word_df, fix_df):
             "wordid",
         ])
 
+        # create the scanpath dictionary in advance
+        # the key is the reader, trial and sentence id, the value is the ordered list of fixated word ids
+        scanpaths = {}
+        for scanpath_key, scanpath_df in fix_valid.groupby(
+                ["RECORDING_SESSION_LABEL", "TRIAL_INDEX", "sentenceid"]
+        ):
+            scanpaths[scanpath_key] = (
+                scanpath_df
+                .sort_values("CURRENT_FIX_INDEX")["wordid"]
+                .tolist()
+            )
+
         for key in sent_word_ids_list:
             reader_id, trial_id, sent_id, word_id = key
 
             total_num_fix = counts.get(key, 0)
             total_fix_count_dict[key] = total_num_fix
 
-            # Get this reader's scanpath for this trial and sentence.
-            scanpath = fix_valid.loc[
-                (fix_valid["RECORDING_SESSION_LABEL"] == reader_id)
-                & (fix_valid["TRIAL_INDEX"] == trial_id)
-                & (fix_valid["sentenceid"] == sent_id)
-                ].sort_values("CURRENT_FIX_INDEX")
-
-            word_sequence = scanpath["wordid"].tolist()
+            # get the scanpath for the current reader, trial and sentence
+            word_sequence = scanpaths.get((reader_id, trial_id, sent_id), [])
 
             # If the word was never fixated:
             # total fixation count = 0
@@ -227,6 +276,27 @@ def compute_reding_measures (corpus, word_df, fix_df):
             fix_df["CURRENT_FIX_INDEX"],
             errors="coerce",
         )
+
+        # add the reader group labels from the fixation file to the word info file
+        if "L2_level" not in fix_df.columns and "L2 level" in fix_df.columns:
+            fix_df["L2_level"] = fix_df["L2 level"]
+
+        reader_group_cols = [col for col in ["L1", "L2_level"] if col in fix_df.columns]
+        reader_groups = fix_df[
+            ["DATA_FILE", "sentenceid"] + reader_group_cols
+        ].drop_duplicates()
+
+        # make sure that each reader and sentence has only one group label
+        assert not reader_groups.duplicated(["DATA_FILE", "sentenceid"]).any()
+
+        word_df = word_df.merge(
+            reader_groups,
+            on=["DATA_FILE", "sentenceid"],
+            how="left",
+        )
+
+        # CELER has no dyslexia group, so assign a negative dyslexia label
+        word_df["dyslexia"] = 0
 
         # make a list with all the reader_id, sentence and word_ids --> unique identifiers
         assert not word_df.duplicated(["DATA_FILE", "sentenceid", "IA_ID"]).any()
@@ -333,9 +403,17 @@ def compute_reding_measures (corpus, word_df, fix_df):
 
 def main():
 
-    corpus = args.corpus
-    word_data_file = args.word_data
-    fix_data_file = args.fix_data
+    corpus = 'copco'
+    word_data_file = r'copco_word_info.csv'
+    fix_data_file = r'new_eyettention_copco_with_groups.csv'
+
+    word_df, fix_df = read_files(corpus, word_data_file, fix_data_file)
+    updated_word_df = compute_reding_measures(corpus, word_df, fix_df)
+    updated_word_df.to_csv(f'{corpus}_reading measures.csv')
+
+    corpus = 'celer'
+    word_data_file = r'sent_ia.tsv'
+    fix_data_file = r'sent_fix.tsv'
 
     word_df, fix_df = read_files(corpus, word_data_file, fix_data_file)
     updated_word_df = compute_reding_measures(corpus, word_df, fix_df)

@@ -9,7 +9,6 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 
 
 def annotate_surprisal(sentence : str, lang:str):
-
     if lang in ("da", "danish", "copco"):
         model_name = "KennethTM/gpt2-small-danish"
     elif lang in ("en", "english", "celer"):
@@ -122,8 +121,19 @@ def annotate_frequency(data_file:str, corpus:str):
 
         # add surprisal
         ### Semantic Surprisal ###
+
+        # normalize whitespace before computing surprisal
+        # this replaces non-breaking spaces with regular spaces
+        # and makes surprisal word boundaries match value.split()
+        normalized_sentences = list(
+            map(lambda sentence: " ".join(str(sentence).split()),
+                dict_sentid_sent.values())
+        )
+
         sem_surpisal = list(
-            map(lambda sentence_words: annotate_surprisal(sentence_words, lang), dict_sentid_sent.values()))
+            map(lambda sentence: annotate_surprisal(sentence, lang),
+                normalized_sentences)
+        )
         word_df['surprisal'] = sem_surpisal
 
 
@@ -144,10 +154,10 @@ def annotate_frequency(data_file:str, corpus:str):
     return word_df
 
 # replace with the paths to the word files for copco/celer
-data_file = 'copco_word_info.csv'
+data_file = r'copco_word_info.csv'
 word_df= annotate_frequency(data_file, 'copco')
 word_df.to_csv(data_file)
-data_file = r'sent_ia.tsv'
+data_file = 'sent_ia.tsv'
 word_df= annotate_frequency(data_file, 'celer')
 word_df.to_csv(data_file,sep = '\t')
 
