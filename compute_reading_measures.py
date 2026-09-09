@@ -9,7 +9,7 @@ parser = argparse.ArgumentParser(description='compute reading measures on Copco 
 parser.add_argument("--corpus",required=True, help='Specify the corpus, currently the script supports two corpora: CopCo and CELER')
 parser.add_argument("--fix_data_file",required=True, help='Specify the path to the file with the fixations')
 parser.add_argument("--word_data_file",required=True, help='Specify the path to the file with the sentences')
-# parser.add_argument("--synth",required=True, help='Specify if the corpus is synthetic --> the processing depends on that')
+# # parser.add_argument("--synth",required=True, help='Specify if the corpus is synthetic --> the processing depends on that')
 args = parser.parse_args()
 
 
@@ -89,12 +89,13 @@ def compute_reding_measures (corpus, word_df, fix_df):
             sent_info = sent_info.iloc[0]
 
             # COPCO sentence text gives the actual words.
-            words = sent_info["sentence"].split()
+            words = sent_info["sentence"].split(' ')
 
             # WORD_LEN is stored as a string like "[2, 4, 8, 2]".
             word_lens = ast.literal_eval(sent_info["WORD_LEN"])
 
             assert len(words) == len(word_lens)
+
 
             for word_id, (word, word_len) in enumerate(zip(words, word_lens)):
                 copco_word_rows.append({
@@ -222,6 +223,10 @@ def compute_reding_measures (corpus, word_df, fix_df):
             fix_df["CURRENT_FIX_INTEREST_AREA_ID"],
             errors="coerce",
         )
+        fix_df["CURRENT_FIX_INDEX"] = pd.to_numeric(
+            fix_df["CURRENT_FIX_INDEX"],
+            errors="coerce",
+        )
 
         # make a list with all the reader_id, sentence and word_ids --> unique identifiers
         assert not word_df.duplicated(["DATA_FILE", "sentenceid", "IA_ID"]).any()
@@ -240,7 +245,24 @@ def compute_reding_measures (corpus, word_df, fix_df):
         # 1 indicates that the word was skipped, 0 means that the word was fixated in the first pass
         skipping_dict = dict(map(lambda id_tuple: (id_tuple, 0), sent_word_ids_list))
 
-        counts = fix_df.value_counts(['DATA_FILE', 'sentenceid', 'CURRENT_FIX_INTEREST_AREA_ID'])
+        # keep only fixations which are assigned to a word and have a fixation index
+        fix_valid = fix_df.dropna(
+            subset=["DATA_FILE", "sentenceid", "CURRENT_FIX_INDEX", "CURRENT_FIX_INTEREST_AREA_ID"]
+        )
+        fix_valid["CURRENT_FIX_INDEX"] = fix_valid["CURRENT_FIX_INDEX"].astype(int)
+        fix_valid["CURRENT_FIX_INTEREST_AREA_ID"] = fix_valid["CURRENT_FIX_INTEREST_AREA_ID"].astype(int)
+
+        counts = fix_valid.value_counts(['DATA_FILE', 'sentenceid', 'CURRENT_FIX_INTEREST_AREA_ID'])
+
+        # create the scanpath dictionary in advance
+        # the key is the reader and sentence id, the value is the ordered list of fixated word ids
+        scanpaths = {}
+        for scanpath_key, scanpath_df in fix_valid.groupby(["DATA_FILE", "sentenceid"]):
+            scanpaths[scanpath_key] = (
+                scanpath_df
+                .sort_values("CURRENT_FIX_INDEX")["CURRENT_FIX_INTEREST_AREA_ID"]
+                .tolist()
+            )
 
 
         for key in regressions_dict.keys():
@@ -252,67 +274,36 @@ def compute_reding_measures (corpus, word_df, fix_df):
 
             total_fix_count_dict[key] = total_num_fix
 
-            current_fix_ind = fix_df.loc[(fix_df['DATA_FILE'] == reader_id) & (fix_df['sentenceid'] == sent_id) & (fix_df['CURRENT_FIX_INTEREST_AREA_ID'] == word_id),
-                'CURRENT_FIX_INDEX'].min()
+            # get the scanpath for the current reader and sentence
+            word_sequence = scanpaths.get((reader_id, sent_id), [])
 
-
-            # regression rate and the first pass fix count
-
-            # if the word was fixated
-            if pd.notna(current_fix_ind):
-                # convert the current fix index to int (from float)
-                current_fix_ind = int(current_fix_ind)
-
-                next_fix_ind = current_fix_ind+1
-                # if the word was fixated --> first pass fix value updated to 1
-                first_pass_fix_dict[key] = 1
-
-                # if the current fixation is the last one in the scanpath --> no next fixation
-                try:
-                    next_word_id = fix_df.loc[(fix_df['DATA_FILE'] == reader_id) & (fix_df['sentenceid'] == sent_id) & (fix_df["CURRENT_FIX_INDEX"] ==next_fix_ind),
-                    'CURRENT_FIX_INTEREST_AREA_ID'].iloc[0]
-
-                    # if the word index of the next fixation is smaller than the current word index --> this is a regression
-                    if next_word_id < word_id:
-                        regressions_dict[key] = 1
-
-                    # if the word_index of the next fixation is the same as of the current one --> add to first pass fixations
-                    while next_word_id== word_id:
-                        first_pass_fix_dict[key] += 1
-                        next_fix_ind+=1
-                        try:
-                            next_word_id = fix_df.loc[(fix_df['DATA_FILE'] == reader_id) & (fix_df['sentenceid'] == sent_id) & (
-                                    fix_df['CURRENT_FIX_INDEX'] == next_fix_ind), 'CURRENT_FIX_INTEREST_AREA_ID'].iloc[0]
-                        except IndexError:
-                            next_word_id = None
-                            break
-                    if next_word_id is not None and next_word_id < word_id:
-                        regressions_dict[key] = 1
-                except IndexError:
-                    continue
-                # if the word is not the first in the sequence, otherwise --> for sure not skipped
-                if current_fix_ind ==1:
-                    # the word was not skipped in the first pass
-                    continue
-                    # skipping_dict[key]= 0
-                else:
-                    try:
-                        # check if the word ids of the previously fixated words are larger than the current word_id
-                            previous_fix_ind = current_fix_ind-1
-                            while previous_fix_ind>=1:
-                                previous_word_id = fix_df.loc[(fix_df['DATA_FILE'] == reader_id) & (fix_df['sentenceid'] == sent_id) & (
-                                        fix_df['CURRENT_FIX_INDEX'] == previous_fix_ind), 'CURRENT_FIX_INTEREST_AREA_ID'].iloc[0]
-
-                                previous_fix_ind= previous_fix_ind-1
-                                if previous_word_id>word_id:
-                                    # the word was skipped in the first pass, set skipping rate to 1
-                                    skipping_dict[key] =1
-                                else:
-                                    continue
-                    except IndexError:
-                        continue
-            else:
+            # if the word was never fixated
+            if word_id not in word_sequence:
                 skipping_dict[key]= 1
+                continue
+
+            # find the first fixation on the current word
+            first_fix_pos = word_sequence.index(word_id)
+
+            # if the word was fixated --> first pass fix value updated to 1
+            first_pass_fix_dict[key] = 1
+
+            # check if the word ids of the previously fixated words are larger than the current word_id
+            previous_words = word_sequence[:first_fix_pos]
+            if any(previous_word > word_id for previous_word in previous_words):
+                # the word was skipped in the first pass, set skipping rate to 1
+                skipping_dict[key] = 1
+
+            next_fix_pos = first_fix_pos + 1
+
+            # if the word_index of the next fixation is the same as of the current one --> add to first pass fixations
+            while next_fix_pos < len(word_sequence) and word_sequence[next_fix_pos] == word_id:
+                first_pass_fix_dict[key] += 1
+                next_fix_pos += 1
+
+            # if the word index of the next fixation is smaller than the current word index --> this is a regression
+            if next_fix_pos < len(word_sequence) and word_sequence[next_fix_pos] < word_id:
+                regressions_dict[key] = 1
 
         # sanity check:
         if len(regressions_dict) != len (sent_word_ids_list):
@@ -341,12 +332,15 @@ def compute_reding_measures (corpus, word_df, fix_df):
 
 
 def main():
+
     corpus = args.corpus
-    word_data_file = args.word_data_file
-    fix_data_file =args.fix_data_file
+    word_data_file = args.word_data
+    fix_data_file = args.fix_data
 
     word_df, fix_df = read_files(corpus, word_data_file, fix_data_file)
-    compute_reding_measures(corpus, word_df, fix_df)
+    updated_word_df = compute_reding_measures(corpus, word_df, fix_df)
+    updated_word_df.to_csv(f'{corpus}_reading measures.csv')
+
 
 
 if __name__ == "__main__":
