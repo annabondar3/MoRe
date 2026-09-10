@@ -1,5 +1,4 @@
 # This script computes reading measures for the psycholinguistic analysis on MoRe
-# TODO: add synthetic corpora (have the same structure, independently from the model used for generation)
 
 import pandas as pd
 import argparse
@@ -9,7 +8,6 @@ parser = argparse.ArgumentParser(description='compute reading measures on Copco 
 parser.add_argument("--corpus",required=True, help='Specify the corpus, currently the script supports two corpora: CopCo and CELER')
 parser.add_argument("--fix_data_file",required=True, help='Specify the path to the file with the fixations')
 parser.add_argument("--word_data_file",required=True, help='Specify the path to the file with the sentences')
-# # parser.add_argument("--synth",required=True, help='Specify if the corpus is synthetic --> the processing depends on that')
 args = parser.parse_args()
 
 
