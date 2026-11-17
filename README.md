@@ -255,4 +255,4 @@ dominant_expert
 dominant_weight
 ```
 
-The PNG files visualize expert weights by dataset, setting, group split, fold, routing component, and layer.
+The PNG files uploaded to the release folder visualize expert weights by dataset, setting, group split, fold, routing component, and layer (query vs decoder).
