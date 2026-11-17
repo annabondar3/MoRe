@@ -82,12 +82,14 @@ The matrix runner scripts take the following arguments:
 Model size -- full size MoRe with the original parameter count vs MoRe model with reduced number of parameters to match the Eyettention parameter count:
 
 ```text
+--model_variant
 full - original parameter count
 reduced - Eyettention matched parameter count
 ```
 Data splits 
 
 ```text
+--splits
 For CopCo:
 l1_dysl_l2 - split the data into 3 groups: l1 readers without dyslexia, l1 readers with dyslexia, l2 readers
 l1_dysl -  split the data into 2 groups: l1 readers without dyslexia, l1 readers with dyslexia (l2 data is not used)
@@ -95,15 +97,14 @@ L1_dysl_sev_dysl_nsev - split the data into 3 groups: l1 readers without dyslexi
 l1_l2 - split the data into 2 groups: l1 readers without dyslexia, l2 readers (dysl data is not used)
 
 For CELER:
-l1_l2
-l1_l2h_l2l
-
-
+l1_l2 - split the data into 2 groups: l1 readers, l2 readers of all proficiency levels
+l1_l2h_l2l - split the data into 3 groups: l1 readers, l2 readers with high l2 proficiency, l2 readers with low l2 proficiency
 ```
 
 Model layers where MoE layers are added:
 
 ```text
+--routing
 query 
 decoder
 full
@@ -112,6 +113,7 @@ full
 Types of routing:
 
 ```text
+--more
 hard - deterministic routing based on the group label w/o shared expert
 hard_shared - deterministic routing based on the group label with shared expert
 soft - routing based on the pre-trained group embeddings w/o shared expert
@@ -121,28 +123,7 @@ soft_shared - routing based on the pre-trained group embeddings with shared expe
 # Optional:
 
 
-
-
-### CopCo New-Text Setting
-
-```bash
-python "training scripts/run_copco_text_matrix.py" \
-  --model_variant reduced \
-  --splits all,l1_dysl,l1_l2 \
-  --more soft_shared \
-  --routings full \
-  --gpu 0 \
-  --no-run_population_eval
-```
-
-Default output folders:
-
-```text
-results/CopCo_text_reduced
-results/CopCo_text
-```
-
-### Example runs
+### Example run
 ## CopCo New-Reader Setting
 
 ```bash
@@ -152,50 +133,6 @@ python "training scripts/run_copco_subject_matrix.py" \
   --more soft_shared \
   --routings full \
   --gpu 0
-```
-
-Default output folders:
-
-```text
-results/CopCo_reader_reduced
-results/CopCo_reader
-```
-
-## CELER New-Text Setting
-
-```bash
-python "training scripts/run_celer_text_matrix.py" \
-  --model_variant reduced \
-  --splits l1_l2,l1_l2h_l2l \
-  --more soft_shared \
-  --routings full \
-  --gpu 0 \
-  --no-run_population_eval
-```
-
-Default output folders:
-
-```text
-results/CELER_text_reduced
-results/CELER_text
-```
-
-### CELER New-Reader Setting
-
-```bash
-python "training scripts/run_celer_subject_matrix.py" \
-  --model_variant reduced \
-  --splits l1_l2,l1_l2h_l2l \
-  --more soft_shared \
-  --routings full \
-  --gpu 0
-```
-
-Default output folders:
-
-```text
-results/CELER_reader_reduced
-results/CELER_reader
 ```
 
 ### Multi-GPU Runs
@@ -208,12 +145,6 @@ python "training scripts/run_celer_subject_matrix.py" \
   --gpus 0,1,2,3 \
   --jobs_per_gpu 1 \
   --skip_existing
-```
-
-Use `--dry_run` to print the commands without launching training:
-
-```bash
-python "training scripts/run_copco_subject_matrix.py" --dry_run
 ```
 
 ## Evaluation Scripts
