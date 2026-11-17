@@ -48,7 +48,7 @@ To obtain the CELER dataset, follow the instructions provided here:
 
 https://github.com/berzak/celer
 
-To obtain CopCo, download it from this repository:
+To obtain the CopCo dataset, download it from this repository:
 
 https://github.com/norahollenstein/copco-processing
 
@@ -57,17 +57,17 @@ Place the required data files in the working directory from which you run the sc
 For CELER, the code expects:
 
 ```text
-sent_fix.tsv
-sent_ia.tsv
-metadata.tsv
+sent_fix.tsv -- file with fixations
+sent_ia.tsv -- file with sentences used as stimuli
+metadata.tsv -- file with information about the readers (L1 vs L2)
 ```
 
 For CopCo, the code expects:
 
 ```text
-new_copco_with_groups.csv
-copco_word_info.csv
-participant_stats.csv
+new_copco_with_groups.csv -- file with fixations
+copco_word_info.csv -- file with sentences used as stimuli
+participant_stats.csv -- file with information about the readers (L1 without dyslexia vs L1 with dyslexia vs L2)
 ```
 
 ## Training Scripts
