@@ -191,17 +191,6 @@ python "evaluation scripts/test_models.py" \
   --gpu 0
 ```
 
-Useful evaluation options:
-
-```text
---test_populations    Comma-separated population filter, for example L1,L2
---more                baseline,hard,hard_shared,soft,soft_shared, or all
---routings            query,decoder,full, or all
---gpus                Run evaluation jobs across multiple GPUs
-```
-
-Evaluation writes summary CSV files into the selected `--base_folder`.
-
 ## Model Weights
 
 Model checkpoints are released together with this repository, please see Release section. Training scripts save fold checkpoints with filenames encoding the dataset, routing type, MoRe variant, reader split, test setting, attention type, and fold index.
