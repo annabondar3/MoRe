@@ -122,6 +122,30 @@ soft_shared - routing based on the pre-trained group embeddings with shared expe
 
 # Optional:
 
+Multi-gpu runs -- it is also possible to run the scripts in parallel across multiple gpus, with several jobs per gpu:
+
+```text
+  --gpus 0,1,2,3 \
+  --jobs_per_gpu 1 \
+```
+
+Skip existing models -- if the model was already trained and evaluated in a certain configuration skip this configulation:
+
+```text
+  --skip_existing
+```
+
+Test the model on specific populations:
+
+```test
+--test_populations
+all -- all the populations available in the dataset
+L1 -- native readers without dyslexia
+L2 -- non-native readers of all proficiency levels
+L2h -- non-native readers with high proficiency levels
+L2l -- non-native readers with low proficiency levels
+dysl -- readers with dyslexia of all severity levels
+```
 
 ### Example run
 ## CopCo New-Reader Setting
@@ -133,18 +157,6 @@ python "training scripts/run_copco_subject_matrix.py" \
   --more soft_shared \
   --routings full \
   --gpu 0
-```
-
-### Multi-GPU Runs
-
-The matrix scripts also support concurrent runs across multiple GPUs:
-
-```bash
-python "training scripts/run_celer_subject_matrix.py" \
-  --model_variant full \
-  --gpus 0,1,2,3 \
-  --jobs_per_gpu 1 \
-  --skip_existing
 ```
 
 ## Evaluation Scripts
