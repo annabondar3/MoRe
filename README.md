@@ -69,27 +69,59 @@ new_copco_with_groups.csv -- file with fixations
 copco_word_info.csv -- file with sentences used as stimuli
 participant_stats.csv -- file with information about the readers (L1 without dyslexia vs L1 with dyslexia vs L2)
 ```
+## Use of the shelf model:
+
 
 ## Training Scripts
 
-The matrix runners are the recommended entry points for reproducing the training runs. They launch the underlying fold-level training scripts across selected splits, routing types, and MoRe variants.
+The matrix runners are the recommended scripts to run for reproducing the training runs. They launch the underlying fold-level training scripts across selected splits, routing types, and MoRe variants.
+The matrix runner scripts take the following arguments:
 
-Available MoRe variants:
+# Obligatory:
+
+Model size -- full size MoRe with the original parameter count vs MoRe model with reduced number of parameters to match the Eyettention parameter count:
 
 ```text
-hard
-hard_shared
-soft
-soft_shared
+full - original parameter count
+reduced - Eyettention matched parameter count
+```
+Data splits 
+
+```text
+For CopCo:
+l1_dysl_l2 - split the data into 3 groups: l1 readers without dyslexia, l1 readers with dyslexia, l2 readers
+l1_dysl -  split the data into 2 groups: l1 readers without dyslexia, l1 readers with dyslexia (l2 data is not used)
+L1_dysl_sev_dysl_nsev - split the data into 3 groups: l1 readers without dyslexia, l1 readers with more severe dyslexia, l1 readers with less severe dyslexia (l2 data is not used)
+l1_l2 - split the data into 2 groups: l1 readers without dyslexia, l2 readers (dysl data is not used)
+
+For CELER:
+l1_l2
+l1_l2h_l2l
+
+
 ```
 
-Available routing settings:
+Model layers where MoE layers are added:
 
 ```text
-query
+query 
 decoder
 full
 ```
+
+Types of routing:
+
+```text
+hard - deterministic routing based on the group label w/o shared expert
+hard_shared - deterministic routing based on the group label with shared expert
+soft - routing based on the pre-trained group embeddings w/o shared expert
+soft_shared - routing based on the pre-trained group embeddings with shared expert
+```
+
+# Optional:
+
+
+
 
 ### CopCo New-Text Setting
 
@@ -110,7 +142,8 @@ results/CopCo_text_reduced
 results/CopCo_text
 ```
 
-### CopCo New-Reader Setting
+### Example runs
+## CopCo New-Reader Setting
 
 ```bash
 python "training scripts/run_copco_subject_matrix.py" \
@@ -128,7 +161,7 @@ results/CopCo_reader_reduced
 results/CopCo_reader
 ```
 
-### CELER New-Text Setting
+## CELER New-Text Setting
 
 ```bash
 python "training scripts/run_celer_text_matrix.py" \
