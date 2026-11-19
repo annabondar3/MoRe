@@ -150,8 +150,7 @@ L2l -- non-native readers with low proficiency levels
 dysl -- readers with dyslexia of all severity levels
 ```
 
-### Example run
-## CopCo New-Reader Setting
+Example: evaluate CopCo new-reader checkpoints:
 
 ```bash
 python "training scripts/run_copco_subject_matrix.py" \
