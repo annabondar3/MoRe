@@ -72,8 +72,8 @@ new_copco_with_groups.csv -- file with fixations
 copco_word_info.csv -- file with sentences used as stimuli
 participant_stats.csv -- file with information about the readers (L1 without dyslexia vs L1 with dyslexia vs L2)
 ```
-## Use of the shelf model:
-
+## Use off the shelf model:
+An example is available in the [`examples`](examples) directory. To run the model on another language or population split adjust the configuration accordingly, also modify the model configuration of the selected checkpoint.
 
 ## Training Scripts
 
