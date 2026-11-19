@@ -24,6 +24,9 @@ MoRe extends scanpath generation with reader-group-conditioned routing. The code
 |   +-- run_copco_subject_matrix.py
 +-- utils/
 |   +-- utils_2.py
++-- examples/
+|  +-- config.yaml
+|  +-- use_off_the_shelf_model.ipynb
 +-- requirements.txt
 ```
 
