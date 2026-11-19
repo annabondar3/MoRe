@@ -1,0 +1,24 @@
+
+dataset: celer
+model_pretrained: bert-base-cased
+group_split: L1_L2h_L2l
+train_population: all
+test_population: all
+more: more_soft_shared
+routing: full
+query_routing: true
+decoder_routing: true
+atten_type: local-g
+window: 1
+window_width_group0: null
+window_width_group1: null
+max_sn_len: 110
+max_sn_token: 170
+max_sp_len: 150
+max_sp_token: 395
+norm_type: z-score
+max_pred_len: 150
+
+# The notebook uses CPU automatically when CUDA is unavailable.
+gpu: 0
+save_data_folder: ./results/off_the_shelf
