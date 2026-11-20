@@ -5,12 +5,13 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 from torch.optim import Adam
 from transformers import AutoTokenizer
-from model import MoRe
-import model as model_module
+from model import EyettentionGroupEmbedding, MoRe
+from model_reduced_params import MoRe_reduced as MoReReduced
 from sklearn.preprocessing import LabelEncoder
 from collections import deque
 import pickle
 import argparse
+
 
 torch.set_num_threads(1)
 torch.set_num_interop_threads(1)
@@ -34,7 +35,7 @@ if __name__ == '__main__':
         '--save_data_folder',
         help='folder path for saving results',
         type=str,
-        # default='./results/CopCo/dyslexia/more_models_old/hard'
+        default='./results/CopCo'
     )
     parser.add_argument(
         '--scanpath_gen_flag',
@@ -57,21 +58,15 @@ if __name__ == '__main__':
     )
 
     parser.add_argument(
-        "--use_balanced_more",
+        "--group_embedding_baseline",
         action="store_true",
-        help="Use MoRe_balanced with the auxiliary router overlap loss."
+        help="Train Eyettention with a learned reader-group embedding instead of MoRe."
     )
-
     parser.add_argument(
-        "--expert_balance_lambda",
-        type=float,
-        default=0.0,
-        help="Weight for the MoRe_balanced auxiliary router overlap loss."
-    )
-
-    parser.add_argument("--expert_balance_beta_max", type=float, default=0.95)
-    parser.add_argument("--expert_balance_beta_min", type=float, default=0.8)
-    parser.add_argument("--expert_balance_beta_decay", type=float, default=0.999)
+        "--model_variant",
+        choices=["reduced", "full"],
+        default="full",
+        help="Use the reduced-parameter model or the original full model.", )
 
     parser.add_argument(
         "--decoder",
@@ -118,6 +113,7 @@ if __name__ == '__main__':
         type=int,
         default=1
     )
+
     args = parser.parse_args()
     gpu = args.gpu
 
@@ -143,8 +139,8 @@ if __name__ == '__main__':
         # "n_epochs": 2,
         "n_folds": 5,
         "dataset": 'copco',
-        'decoder_routing': args.decoder,
-        'query_routing':args.query,
+        'decoder_routing': False if args.group_embedding_baseline else args.decoder,
+        'query_routing': False if args.group_embedding_baseline else args.query,
         "window_width_group0":None,
         "window_width_group1":None,
         "atten_type": args.atten_type,
@@ -153,7 +149,7 @@ if __name__ == '__main__':
         "group_split":args.group_split,
         'train_population': args.train_population,
         'test_population': args.test_population,
-        "more":args.more,
+        "more": None if args.group_embedding_baseline else args.more,
         "max_sn_len": 120,  # max number of words in a sentence, include start token and end token
         "max_sn_token": 200,  # maximum number of tokens a sentence includes. include start token and end token
         "max_sp_len": 140,  # max number of words in a scanpath, include start token and end token
@@ -161,24 +157,32 @@ if __name__ == '__main__':
         "norm_type": 'z-score',
         "earlystop_patience": 20,
         "max_pred_len": args.max_pred_len,
-        "expert_balance_lambda": args.expert_balance_lambda,
-        "expert_balance_beta_max": args.expert_balance_beta_max,
-        "expert_balance_beta_min": args.expert_balance_beta_min,
-        "expert_balance_beta_decay": args.expert_balance_beta_decay,
     }
 
-    if args.decoder and not args.query:
+    if args.group_embedding_baseline:
+        routing = "baseline"
+        model_name = "eyettention_group_emb"
+        more_name = "group_emb"
+    elif args.decoder and not args.query:
         routing = "decoder"
+        model_name = "MoRe"
+        more_name = args.more
     elif not args.decoder and args.query:
         routing = "query"
+        model_name = "MoRe"
+        more_name = args.more
     elif args.decoder and args.query:
         routing = "full"
+        model_name = "MoRe"
+        more_name = args.more
     else:
         routing = None
+        model_name = "MoRe"
+        more_name = args.more
 
     ############################
 
-    # these function is relevant for training/test in new subject settings
+    # these function is only relevant for training/test in new subject settings
 
     def strat_labels_from_utils(reader_list, group_split):
         """In case the new reader setting is used, it's needed to ensure that the readers from each group appear in the final test set for evaluation
@@ -189,6 +193,8 @@ if __name__ == '__main__':
 
         L2 = set(load_copco_participant_group("L2")) & reader_set
         dys = set(load_copco_participant_group("dyslexic")) & reader_set
+        dysl_sev = set(load_copco_participant_group("dysl_sev")) & reader_set
+        dysl_nsev = set(load_copco_participant_group("dysl_nsev")) & reader_set
         L1 = set(load_copco_participant_group("L1")) & reader_set
 
         labels = []
@@ -204,6 +210,13 @@ if __name__ == '__main__':
                 labels.append(0 if r in L2 else 1)
             elif group_split == "dyslexic":
                 labels.append(1 if r in dys else 0)
+            elif group_split == "L1_dysl_sev_dysl_nsev":
+                if r in dysl_sev:
+                    labels.append(0)
+                elif r in dysl_nsev:
+                    labels.append(1)
+                else:
+                    labels.append(2)
             else:
                 raise ValueError(group_split)
 
@@ -217,6 +230,8 @@ if __name__ == '__main__':
         if gs == "L1_dysl_L2":
             # gid 2 = L2, gid 1 = L1 dyslexic, gid 0 = L1 non-dys
             return {0: "L1_non_dys", 1: "L1_dys", 2: "L2"}
+        elif gs == "L1_dysl_sev_dysl_nsev":
+            return {0: "dysl_sev", 1: "dysl_nsev", 2: "L1_non_dys"}
         elif gs == "L1":
             # usually: 0 = L1, 1 = L2
 
@@ -244,6 +259,8 @@ if __name__ == '__main__':
         reader_list = load_copco_participant_group('all')
     elif args.train_population == 'L1, dyslexic':
         reader_list = load_copco_participant_group('L1, dyslexic')
+    elif args.train_population == 'L1, dysl_sev, dysl_nsev':
+        reader_list = load_copco_participant_group('L1, dysl_sev, dysl_nsev')
     elif args.train_population == 'non-dyslexic':
         reader_list = load_copco_participant_group('non-dyslexic')
     else:
@@ -313,8 +330,6 @@ if __name__ == '__main__':
             elif cf['test_population'] == 'L2':
                 reader_list_test = load_copco_participant_group('L2')
 
-
-
         elif args.test_mode == 'subject':
             reader_list_train = list_train_net
             reader_list_val = list_val_net
@@ -341,7 +356,12 @@ if __name__ == '__main__':
         sn_word_len_mean, sn_word_len_std = calculate_mean_std(dataloader=train_dataloaderr, feat_key="sn_word_len")
 
         # load model
-        model_cls = model_module.MoRe_balanced if args.use_balanced_more else MoRe
+        if args.group_embedding_baseline:
+            model_cls = EyettentionGroupEmbedding
+        elif args.model_variant == 'full':
+            model_cls = MoRe
+        elif args.model_variant == 'reduced':
+            model_cls = MoReReduced
         dnn = model_cls(cf)
 
         # training
@@ -399,9 +419,7 @@ if __name__ == '__main__':
                                              sp_landing_pos=sp_landing_pos,
                                              sn_word_len=sn_word_len,
                                              group_id=group_id)
-                expert_balance_loss = None
-                if isinstance(dnn_out, tuple):
-                    dnn_out, expert_balance_loss = dnn_out
+
 
                 dnn_out = dnn_out.permute(0, 2, 1)  # [batch, dec_o_dim, step]
 
@@ -411,8 +429,7 @@ if __name__ == '__main__':
                 loss = nn.CrossEntropyLoss(reduction="none")
                 prediction_loss = torch.mean(torch.masked_select(loss(dnn_out, label), ~pad_mask))
                 batch_error = prediction_loss
-                if expert_balance_loss is not None:
-                    batch_error = batch_error + args.expert_balance_lambda * expert_balance_loss
+
 
                 # backpropagate loss
                 batch_error.backward()
@@ -476,11 +493,14 @@ if __name__ == '__main__':
 
             if np.mean(val_loss) < old_score:
                 # save model if val loss is smallest
-                torch.save(dnn.state_dict(),
-                           '{}/CELoss_COPCO_{}_routing_{}_{}_groups_{}_MoRe_{}_newloss_fold{}.pth'.format( args.save_data_folder,routing,args.more,args.train_population,
-                                                                                                      args.test_mode,
-                                                                                                      args.atten_type,
-                                                                                                      fold_indx))
+                torch.save(
+                    dnn.state_dict(),
+                    os.path.join(
+                        args.save_data_folder,
+                        f"CELoss_COPCO_{routing}_routing_{more_name}_{args.train_population}_groups_"
+                        f"{args.test_mode}_{model_name}_{args.atten_type}_newloss_fold{fold_indx}.pth",
+                    ),
+                )
                 old_score = np.mean(val_loss)
                 print('\nsaved model state dict\n')
                 save_ep_couter = episode_i
@@ -493,8 +513,8 @@ if __name__ == '__main__':
         dnn.eval()
         res_llh = []
         dnn.load_state_dict(torch.load(os.path.join(args.save_data_folder,
-                                                    f'CELoss_COPCO_{routing}_routing_{args.more}_{args.train_population}_groups_{args.test_mode}_MoRe_{args.atten_type}_newloss_fold{fold_indx}.pth'),
-                                       map_location='cpu'))
+                                                    f'CELoss_COPCO_{routing}_routing_{more_name}_{args.train_population}_groups_{args.test_mode}_{model_name}_{args.atten_type}_newloss_fold{fold_indx}.pth'),
+                                        map_location='cpu'))
         dnn.to(device)
         batch_indx = 0
         for batchh in test_dataloaderr:
@@ -594,12 +614,12 @@ if __name__ == '__main__':
 
         # save results
         with open(
-                '{}/res_COPCO_{}_routing_{}_{}_groups_{}_test_{}_MoRe_{}_newloss_fold{}.pickle'.format(args.save_data_folder,
-                                                                                                      routing, args.more,
-                                                                                                      args.train_population, args.test_population,
-                                                                                                      args.test_mode,
-                                                                                                      args.atten_type,
-                                                                                                      fold_indx),
+                os.path.join(
+                    args.save_data_folder,
+                    f"res_COPCO_{routing}_routing_{more_name}_{args.train_population}_groups_"
+                    f"{args.test_population}_test_{args.test_mode}_{model_name}_"
+                    f"{args.atten_type}_newloss_fold{fold_indx}.pickle",
+                ),
                 'wb') as handle:
             pickle.dump(loss_dict, handle, protocol=pickle.HIGHEST_PROTOCOL)
         fold_indx += 1
@@ -617,6 +637,6 @@ if __name__ == '__main__':
                 "group_id_batches": group_id_batch_list,
                "fold_batches": fold_batch_list,}
         with open(os.path.join(args.save_data_folder,
-                               f'COPCO_{routing}_routing_{args.more}_{args.train_population}_groups_test_{args.test_population}_scanpath_generation_MoRe_{args.test_mode}_{args.atten_type}.pickle'),
+                               f'COPCO_{routing}_routing_{more_name}_{args.train_population}_groups_test_{args.test_population}_scanpath_generation_{model_name}_{args.test_mode}_{args.atten_type}.pickle'),
                   'wb') as handle:
             pickle.dump(dic, handle, protocol=pickle.HIGHEST_PROTOCOL)

@@ -1,4 +1,3 @@
-
 from utils_2 import *
 from sklearn.model_selection import KFold
 import torch
@@ -6,12 +5,13 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 from torch.optim import Adam
 from transformers import AutoTokenizer
-from model import MoRe
-import model as model_module
+from model import EyettentionGroupEmbedding, MoRe
 from sklearn.preprocessing import LabelEncoder
 from collections import deque
 import pickle
 import argparse
+from model_reduced_params import MoRe_reduced as MoReReduced
+import numpy as np
 
 torch.set_num_threads(1)
 torch.set_num_interop_threads(1)
@@ -58,21 +58,10 @@ if __name__ == '__main__':
     )
 
     parser.add_argument(
-        "--use_balanced_more",
+        "--group_embedding_baseline",
         action="store_true",
-        help="Use MoRe_balanced with the auxiliary router overlap loss."
+        help="Train Eyettention with a learned reader-group embedding instead of MoRe."
     )
-
-    parser.add_argument(
-        "--expert_balance_lambda",
-        type=float,
-        default=0.0,
-        help="Weight for the MoRe_balanced auxiliary router overlap loss."
-    )
-
-    parser.add_argument("--expert_balance_beta_max", type=float, default=0.95)
-    parser.add_argument("--expert_balance_beta_min", type=float, default=0.8)
-    parser.add_argument("--expert_balance_beta_decay", type=float, default=0.999)
 
     parser.add_argument(
         "--decoder",
@@ -90,7 +79,7 @@ if __name__ == '__main__':
         '--group_split',
         help='select how the groups are split for MoRe, for CELER the options are: '
              'L1_L2 - the data is split into L1 and L2 readers'
-             'L1,L2h,L2l- the data is split into L1, L2 high proficiency, L2 low proficiency groups, the routing is 3-ways',
+             'L1_L2h_L2l- the data is split into L1, L2 high proficiency, L2 low proficiency groups, the routing is 3-ways',
         type=str,
     )
 
@@ -108,6 +97,11 @@ if __name__ == '__main__':
         type=str,
     )
 
+    parser.add_argument(
+        "--model_variant",
+        choices=["reduced", "full"],
+        default="full",
+        help="Use the reduced-parameter model or the original full model.",)
 
     parser.add_argument(
         '--gpu',
@@ -115,15 +109,18 @@ if __name__ == '__main__':
         type=int,
         default=1
     )
+
+
     args = parser.parse_args()
+
+
     gpu = args.gpu
 
     # use FastTokenizer lead to warning -> The current process just got forked
     os.environ["TOKENIZERS_PARALLELISM"] = "false"
     torch.set_default_tensor_type('torch.FloatTensor')
-    availbl = torch.cuda.is_available()
     print(torch.cuda.is_available())
-    if availbl:
+    if torch.cuda.is_available():
         device = f'cuda:{gpu}'
         torch.cuda.set_device(gpu)
     else:
@@ -137,11 +134,10 @@ if __name__ == '__main__':
         "window": 1,
         "max_grad_norm": 10,
         "n_epochs": 1000,
-        # "n_epochs": 2,
         "n_folds": 5,
         "dataset": 'celer',
-        'decoder_routing': args.decoder,
-        'query_routing':args.query,
+        'decoder_routing': False if args.group_embedding_baseline else args.decoder,
+        'query_routing': False if args.group_embedding_baseline else args.query,
         "window_width_group0":None,
         "window_width_group1":None,
         "atten_type": args.atten_type,
@@ -150,7 +146,7 @@ if __name__ == '__main__':
         "group_split":args.group_split,
         'train_population': args.train_population,
         'test_population': args.test_population,
-        "more":args.more,
+        "more": None if args.group_embedding_baseline else args.more,
         "max_sn_len": 110,  # max number of words in a sentence, include start token and end token
         "max_sn_token": 170,  # maximum number of tokens a sentence includes. include start token and end token
         "max_sp_len": 150,  # max number of words in a scanpath, include start token and end token
@@ -158,24 +154,32 @@ if __name__ == '__main__':
         "norm_type": 'z-score',
         "earlystop_patience": 20,
         "max_pred_len": args.max_pred_len,
-        "expert_balance_lambda": args.expert_balance_lambda,
-        "expert_balance_beta_max": args.expert_balance_beta_max,
-        "expert_balance_beta_min": args.expert_balance_beta_min,
-        "expert_balance_beta_decay": args.expert_balance_beta_decay,
     }
 
-    if args.decoder and not args.query:
+    if args.group_embedding_baseline:
+        routing = "baseline"
+        model_name = "eyettention_group_emb"
+        more_name = "group_emb"
+    elif args.decoder and not args.query:
         routing = "decoder"
+        model_name = "MoRe"
+        more_name = args.more
     elif not args.decoder and args.query:
         routing = "query"
+        model_name = "MoRe"
+        more_name = args.more
     elif args.decoder and args.query:
         routing = "full"
+        model_name = "MoRe"
+        more_name = args.more
     else:
         routing = None
+        model_name = "MoRe"
+        more_name = args.more
 
     ############################
 
-    # these function is relevant for training/test in new subject settings
+    # this function is relevant for training/test in new subject settings
     def strat_labels_from_utils(reader_list, group_split):
         """In case the new reader setting is used, it's needed to ensure that the readers from each group appear in the final test set for evaluation
                 on each reader group and overall on all the groups. For this the stratified test set with readers from each group is created for each fold, no readers overlap
@@ -203,7 +207,7 @@ if __name__ == '__main__':
                     labels.append(1)
 
             # for non-binary split (L1, L2h, L2l): L1 as 0, L2h are labeled as 1, L2h are labeled as 2
-            elif group_split == "L1,L2h,L2l":
+            elif group_split == "L1_L2h_L2l":
                 if r in L1:
                     labels.append(0)
                 elif r in L2_high_pr:
@@ -220,7 +224,7 @@ if __name__ == '__main__':
         '''At evaluation the test metrics per group are computed-> map the group id back to the group name'''
 
         gs = cf.get("group_split", None)
-        if gs == "L1,L2h,L2l":
+        if gs == "L1_L2h_L2l":
             # gid 2 = L2_low, gid 1 = L2_high, gid 0 = L1
             return {0: "L1", 1: "L2_high", 2: "L2_low"}
         elif gs == "L1_L2":
@@ -239,7 +243,7 @@ if __name__ == '__main__':
     word_info_df, _, eyemovement_df = load_corpus(cf["dataset"])
 
 
-    # for celer in all the training settings all the reader groups (all the readers are used)
+    # for celer in all the training settings all the readers are used
     #Make list with reader index
     if args.train_population == 'all':
         reader_list = load_celer_participant_group('all')
@@ -285,6 +289,8 @@ if __name__ == '__main__':
 
     for train_idx, test_idx in kf.split(split_list):
         loss_dict = {'val_loss': [], 'train_loss': [], 'test_ll': [], 'test_AUC': []}
+        # loss_dict["lr_schedule"] = schedule_metadata(args.warmup, cf["lr"])
+        # loss_dict["lr_epoch_start"] = []
         list_train = [split_list[i] for i in train_idx]
         list_test = [split_list[i] for i in test_idx]
 
@@ -345,7 +351,12 @@ if __name__ == '__main__':
         sn_word_len_mean, sn_word_len_std = calculate_mean_std(dataloader=train_dataloaderr, feat_key="sn_word_len")
 
         # load model
-        model_cls = model_module.MoRe_balanced if args.use_balanced_more else MoRe
+        if args.group_embedding_baseline:
+            model_cls = EyettentionGroupEmbedding
+        elif args.model_variant == 'full':
+            model_cls = MoRe
+        elif args.model_variant == 'reduced':
+            model_cls = MoReReduced
         dnn = model_cls(cf)
 
         # training
@@ -403,9 +414,7 @@ if __name__ == '__main__':
                                              sp_landing_pos=sp_landing_pos,
                                              sn_word_len=sn_word_len,
                                              group_id=group_id)
-                expert_balance_loss = None
-                if isinstance(dnn_out, tuple):
-                    dnn_out, expert_balance_loss = dnn_out
+
 
                 dnn_out = dnn_out.permute(0, 2, 1)  # [batch, dec_o_dim, step]
 
@@ -415,8 +424,6 @@ if __name__ == '__main__':
                 loss = nn.CrossEntropyLoss(reduction="none")
                 prediction_loss = torch.mean(torch.masked_select(loss(dnn_out, label), ~pad_mask))
                 batch_error = prediction_loss
-                if expert_balance_loss is not None:
-                    batch_error = batch_error + args.expert_balance_lambda * expert_balance_loss
 
                 # backpropagate loss
                 batch_error.backward()
@@ -467,9 +474,10 @@ if __name__ == '__main__':
                                                          sp_landing_pos=sp_landing_pos_val,
                                                          sn_word_len=sn_word_len_val,
                                                          group_id=group_id_val)
-                    if isinstance(dnn_out_val, tuple):
-                        dnn_out_val = dnn_out_val[0]
-                    dnn_out_val = dnn_out_val.permute(0, 2, 1)  # [batch, dec_o_dim, step
+                    # if isinstance(dnn_out_val, tuple):
+                    #     dnn_out_val = dnn_out_val[0]
+
+                    dnn_out_val = dnn_out_val.permute(0, 2, 1)  # [batch, dec_o_dim, step]
 
                     # prepare label and mask
                     pad_mask_val, label_val = load_label(sp_pos_val, cf, le, device)
@@ -480,11 +488,14 @@ if __name__ == '__main__':
 
             if np.mean(val_loss) < old_score:
                 # save model if val loss is smallest
-                torch.save(dnn.state_dict(),
-                           '{}/CELoss_CELER_{}_routing_{}_{}_groups_{}_MoRe_{}_newloss_fold{}.pth'.format( args.save_data_folder,routing,args.more,args.train_population,
-                                                                                                      args.test_mode,
-                                                                                                      args.atten_type,
-                                                                                                      fold_indx))
+                torch.save(
+                    dnn.state_dict(),
+                    os.path.join(
+                        args.save_data_folder,
+                        f"CELoss_CELER_{routing}_routing_{more_name}_{args.train_population}_groups_"
+                        f"{args.test_mode}_{model_name}_{args.atten_type}_newloss_fold{fold_indx}_{args.model_variant}.pth",
+                    ),
+                )
                 old_score = np.mean(val_loss)
                 print('\nsaved model state dict\n')
                 save_ep_couter = episode_i
@@ -497,7 +508,7 @@ if __name__ == '__main__':
         dnn.eval()
         res_llh = []
         dnn.load_state_dict(torch.load(os.path.join(args.save_data_folder,
-                                                    f'CELoss_CELER_{routing}_routing_{args.more}_{args.train_population}_groups_{args.test_mode}_MoRe_{args.atten_type}_newloss_fold{fold_indx}.pth'),
+                                                    f'CELoss_CELER_{routing}_routing_{more_name}_{args.train_population}_groups_{args.test_mode}_{model_name}_{args.atten_type}_newloss_fold{fold_indx}_{args.model_variant}.pth'),
                                        map_location='cpu'))
         dnn.to(device)
         batch_indx = 0
@@ -603,12 +614,12 @@ if __name__ == '__main__':
 
         # save results
         with open(
-                '{}/res_CELER_{}_routing_{}_{}_groups_{}_test_{}_MoRe_{}_newloss_fold{}.pickle'.format(args.save_data_folder,
-                                                                                                      routing, args.more,
-                                                                                                      args.train_population, args.test_population,
-                                                                                                      args.test_mode,
-                                                                                                      args.atten_type,
-                                                                                                      fold_indx),
+                os.path.join(
+                    args.save_data_folder,
+                    f"res_CELER_{routing}_routing_{more_name}_{args.train_population}_groups_"
+                    f"{args.test_population}_test_{args.test_mode}_{model_name}_"
+                    f"{args.atten_type}_newloss_fold{fold_indx}_{args.model_variant}.pickle",
+                ),
                 'wb') as handle:
             pickle.dump(loss_dict, handle, protocol=pickle.HIGHEST_PROTOCOL)
         fold_indx += 1
@@ -626,6 +637,6 @@ if __name__ == '__main__':
                 "group_id_batches": group_id_batch_list,
                "fold_batches": fold_batch_list,}
         with open(os.path.join(args.save_data_folder,
-                               f'CELER_{routing}_routing_{args.more}_{args.train_population}_groups_test_{args.test_population}_scanpath_generation_MoRe_{args.test_mode}_{args.atten_type}.pickle'),
+                               f'CELER_{routing}_routing_{more_name}_{args.train_population}_groups_test_{args.test_population}_scanpath_generation_{model_name}_{args.test_mode}_{args.atten_type}_{args.model_variant}.pickle'),
                   'wb') as handle:
             pickle.dump(dic, handle, protocol=pickle.HIGHEST_PROTOCOL)
