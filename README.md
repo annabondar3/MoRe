@@ -18,10 +18,6 @@ MoRe extends scanpath generation with reader-group-conditioned routing. The code
 |   +-- model_runs_celer_subj.py
 |   +-- model_runs_copco.py
 |   +-- model_runs_copco_subj.py
-|   +-- run_celer_text_matrix.py
-|   +-- run_celer_subject_matrix.py
-|   +-- run_copco_text_matrix.py
-|   +-- run_copco_subject_matrix.py
 +-- utils/
 |   +-- utils_2.py
 +-- examples/
@@ -77,93 +73,87 @@ An example is available in the [`examples`](examples) directory. To run the mode
 
 ## Training Scripts
 
-The matrix runners are the recommended scripts to run for reproducing the training runs. They launch the underlying fold-level training scripts across selected splits, routing types, and MoRe variants.
-The matrix runner scripts take the following arguments:
+Use the script matching the dataset and evaluation setting:
 
-# Obligatory:
+| Dataset | Setting | Script |
+| --- | --- | --- |
+| CELER | New text | `training scripts/model_runs_celer.py` |
+| CELER | New reader | `training scripts/model_runs_celer_subj.py` |
+| CopCo | New text | `training scripts/model_runs_copco.py` |
+| CopCo | New reader | `training scripts/model_runs_copco_subj.py` |
 
-Model size -- full size MoRe with the original parameter count vs MoRe model with reduced number of parameters to match the Eyettention parameter count:
+All training arguments are listed below.
 
-```text
---model_variant
-full - original parameter count
-reduced - Eyettention matched parameter count
-```
-Data splits 
+| Argument | Accepted values and purpose                                                                                                                                                                   |
+| --- |-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `--test_mode` | `text` or `subject`. Use `text` with the new-text scripts and `subject` with the new-reader scripts. Defaults to the setting associated with each script.                                     |
+| `--atten_type` | Attention type: `global`, `local`, or `local-g`. Default: `local-g`.                                                                                                                          |
+| `--save_data_folder` | Directory in which checkpoints, results, and generated scanpaths are saved. This must be supplied for CELER and the new-reader CopCo script; the CopCo new-text default is `./results/CopCo`. |
+| `--scanpath_gen_flag` | `1` generates and saves scanpaths; `0` disables scanpath generation. Default: `1`.                                                                                                            |
+| `--max_pred_len` | Maximum generated scanpath length. Default: `150` for CELER new text and `120` for CopCo.                                                                                                     |
+| `--more` | Routing configuration: `more_hard`, `more_soft`, `more_hard_shared`, or `more_soft_shared`.                                                                                                   |
+| `--group_embedding_baseline` | Train Eyettention with a learned reader-group embedding instead of MoRe. This is a flag and takes no value.                                                                                   |
+| `--decoder` | Enable routing in the decoder. This is a flag and takes no value.                                                                                                                             |
+| `--query` | Enable routing in the query layers. This is a flag and takes no value. Use both `--query --decoder` for the full-routing model.                                                               |
+| `--group_split` | Reader grouping used by the router; supported values are listed below.                                                                                                                        |
+| `--train_population` | Reader population used for training; supported values are listed below.                                                                                                                       |
+| `--test_population` | Reader population used for testing and scanpath generation; supported values are listed below. Use `all` for new-reader evaluation, where readers are selected by the held-out fold.          |
+| `--model_variant` | `full` for the original parameter count or `reduced` for the parameter-matched model. Default: `full`.                                                                                        |
+| `--gpu` | CUDA device index. Default: `1`; CPU is used when CUDA is unavailable.                                                                                                                        |
 
-```text
---splits
-For CopCo:
-l1_dysl_l2 - split the data into 3 groups: l1 readers without dyslexia, l1 readers with dyslexia, l2 readers
-l1_dysl -  split the data into 2 groups: l1 readers without dyslexia, l1 readers with dyslexia (l2 data is not used)
-L1_dysl_sev_dysl_nsev - split the data into 3 groups: l1 readers without dyslexia, l1 readers with more severe dyslexia, l1 readers with less severe dyslexia (l2 data is not used)
-l1_l2 - split the data into 2 groups: l1 readers without dyslexia, l2 readers (dysl data is not used)
+Routing is controlled by the two flags `--query` and `--decoder`: use only `--query` for query routing, only `--decoder` for decoder routing, or both for full routing.
 
-For CELER:
-l1_l2 - split the data into 2 groups: l1 readers, l2 readers of all proficiency levels
-l1_l2h_l2l - split the data into 3 groups: l1 readers, l2 readers with high l2 proficiency, l2 readers with low l2 proficiency
-```
+Supported population configurations:
 
-Model layers where MoE layers are added:
+| Dataset | `--group_split` | Groups | `--train_population` | `--test_population`                    |
+| --- | --- | --- | --- |----------------------------------------|
+| CELER | `L1_L2` | L1 and all L2 readers | `all` | `all`, `L1`, `L2`                      |
+| CELER | `L1_L2h_L2l` | L1, high-proficiency L2, and low-proficiency L2 readers | `all` | `all`, `L1`, `L2`, `L2_high`, `L2_low` |
+| CopCo | `L1_dysl_L2` | L1 without dyslexia, L1 with dyslexia, and L2 | `all` | `all`, `L1`, `dyslexic`, `L2`          |
+| CopCo | `dyslexic` | L1 without and with dyslexia | `L1, dyslexic` | `all`, `L1`, `dyslexic`                |
+| CopCo | `L1_dysl_sev_dysl_nsev` | L1 without dyslexia, severe dyslexia, and less severe dyslexia | `L1, dysl_sev, dysl_nsev` | `all, L1, dysl_sev, dysl_nsev`         |
+| CopCo | `L1` | L1 without dyslexia and L2 | `non-dyslexic` | `all`, `L1`, `L2`                      |
 
-```text
---routing
-query 
-decoder
-full
-```
+The CopCo new-reader script also accepts `L1`, `L2`, `dyslexic`, `dysl`, or `dys` as `--train_population` values for population-specific runs. Values containing commas and spaces must be quoted on the command line.
 
-Types of routing:
-
-```text
---more
-hard - deterministic routing based on the group label w/o shared expert
-hard_shared - deterministic routing based on the group label with shared expert
-soft - routing based on the pre-trained group embeddings w/o shared expert
-soft_shared - routing based on the pre-trained group embeddings with shared expert
-```
-
-# Optional:
-
-Multi-gpu runs -- it is also possible to run the scripts in parallel across multiple gpus, with several jobs per gpu:
-
-```text
-  --gpus 0,1,2,3 \
-  --jobs_per_gpu 1 \
-```
-
-Skip existing models -- if the model was already trained and evaluated in a certain configuration skip this configulation:
-
-```text
-  --skip_existing
-```
-
-Test the model on specific populations:
-
-```test
---test_populations
-all -- all the populations available in the dataset
-L1 -- native readers without dyslexia
-L2 -- non-native readers of all proficiency levels
-L2h -- non-native readers with high proficiency levels
-L2l -- non-native readers with low proficiency levels
-dysl -- readers with dyslexia of all severity levels
-```
-
-Example: evaluate CopCo new-reader checkpoints:
+Example: train the full-size CELER new-text model with soft shared routing in both the query and decoder for the L1/L2-high/L2-low split:
 
 ```bash
-python "training scripts/run_copco_subject_matrix.py" \
-  --model_variant reduced \
-  --splits l1_dysl_l2,l1_dysl,l1_l2 \
-  --more soft_shared \
-  --routings full \
+python "training scripts/model_runs_celer.py" \
+  --test_mode text \
+  --atten_type local-g \
+  --save_data_folder results/CELER_text/soft_shared/L1_L2h_L2l \
+  --scanpath_gen_flag 1 \
+  --max_pred_len 150 \
+  --more more_soft_shared \
+  --query \
+  --decoder \
+  --group_split L1_L2h_L2l \
+  --train_population all \
+  --test_population all \
+  --model_variant full \
   --gpu 0
 ```
 
 ## Evaluation Scripts
 
 Use `evaluation scripts/test_models.py` to evaluate saved checkpoints and write population-level summaries.
+
+All evaluation arguments are listed below.
+
+| Argument | Accepted values and purpose |
+| --- | --- |
+| `--test_mode` | Required. `text` for new-text evaluation or `subject` for new-reader evaluation. |
+| `--dataset` | Required. `celer` or `copco`. |
+| `--model_variant` | `full` or `reduced`. Default: `full`. It must match the checkpoint architecture. |
+| `--gpu` | CUDA device index used for a single evaluation process. Default: `0`. |
+| `--gpus` | Optional comma-separated CUDA device indices, for example `0,1,2,3`, used to distribute evaluation configurations. |
+| `--base_folder` | Required. Root directory containing the checkpoints and their split subdirectories. |
+| `--test_populations` | Optional comma-separated population filter. CELER supports `all`, `L1`, `L2`, `L2_high`, and `L2_low`; CopCo supports values determined by the selected split, including `all`, `L1`, `L2`, `dyslexic`, `dysl_sev`, and `dysl_nsev`. |
+| `--more` | Comma-separated selection from `baseline`, `hard`, `hard_shared`, `soft`, and `soft_shared`; also accepts `all` or `none`. Default: `all`. |
+| `--include_group_embedding_baseline` | Include the Eyettention reader-group embedding baseline. This is a flag and takes no value. It requires `--model_variant full`. |
+| `--routings` | Comma-separated selection from `query`, `decoder`, and `full`; also accepts `all`. Default: `all`. |
+| `--splits` | Comma-separated split selection or `all`. CELER: `l1_l2`, `l1_l2h_l2l`. CopCo: `all`, `l1_dysl`, `l1_l2`, `l1_dysl_sev_dysl_nsev`. Default: `all`. |
 
 Example: evaluate CopCo new-text checkpoints:
 
@@ -195,7 +185,7 @@ python "evaluation scripts/test_models.py" \
 
 ## Model Weights
 
-Model checkpoints are released together with this repository, please see Release section. Training scripts save fold checkpoints with filenames encoding the dataset, routing type, MoRe variant, reader split, test setting, attention type, and fold index.
+Model checkpoints are released together with this repository, please see Release section.
 
 If you evaluate pretrained weights, make sure the folder passed to `--base_folder` matches the directory layout expected by `test_models.py`.
 

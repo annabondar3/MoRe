@@ -1141,7 +1141,6 @@ if __name__ == "__main__":
                         base_folder,
                         "--splits",
                         setting["split_name"],
-                        "--output_suffix",
                         suffix,
                     ]
                     if more == "group_emb":
@@ -1214,7 +1213,7 @@ if __name__ == "__main__":
             summary_df.to_csv(OUT_CSV, index=False)
             aggregate_csv = os.path.join(
                 base_folder,
-                f"{args.dataset}_population_eval_summary_aggregated_all_all_{args.test_mode}{args.output_suffix}.csv",
+                f"{args.dataset}_population_eval_summary_aggregated_all_all_{args.test_mode}.csv",
             )
             agg_df = (
                 summary_df
@@ -1272,7 +1271,7 @@ if __name__ == "__main__":
 
     aggregate_csv = os.path.join(
         base_folder,
-        f"{args.dataset}_population_eval_summary_aggregated_all_all_{args.test_mode}{args.output_suffix}.csv",
+        f"{args.dataset}_population_eval_summary_aggregated_all_all_{args.test_mode}.csv",
     )
 
     if len(summary_df) > 0:
