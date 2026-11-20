@@ -390,11 +390,6 @@ def main():
     else:
         raise KeyError("Corpus is not supported")
 
-    # if args.output_file is None:
-    #     output_file = scanpath_file.with_name(scanpath_file.stem + "_reading_measures.csv")
-    # else:
-    #     output_file = Path(args.output_file)
-
     output_df.to_csv(output_file, index=False)
     print(f"Saved synthetic reading measures to: {output_file}")
 
