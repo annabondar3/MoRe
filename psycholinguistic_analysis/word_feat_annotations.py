@@ -119,7 +119,8 @@ def annotate_frequency(data_file:str, corpus:str):
         word_freq = list(map(lambda freq_list: list(map(lambda x: None if x == 0 else x, freq_list)), word_freq))
         word_df['lexical_freq'] = word_freq
 
-        # add surprisal
+
+        
         ### Semantic Surprisal ###
 
         # normalize whitespace before computing surprisal
