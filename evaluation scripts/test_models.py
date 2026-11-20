@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 from transformers import AutoTokenizer
-from model import MoRe as MoReFull
+from model import EyettentionGroupEmbedding, MoRe as MoReFull
 from model_reduced_params import MoRe_reduced as MoReReduced
 from sklearn.preprocessing import LabelEncoder
 import pickle
@@ -46,7 +46,12 @@ parser.add_argument(
 parser.add_argument(
     "--more",
     default="all",
-    help="Comma-separated subset: baseline,hard,hard_shared,soft,soft_shared or all.",
+    help="Comma-separated subset: baseline,hard,hard_shared,soft,soft_shared, all, or none.",
+)
+parser.add_argument(
+    "--include_group_embedding_baseline",
+    action="store_true",
+    help="Evaluate the Eyettention reader-group embedding baseline.",
 )
 parser.add_argument(
     "--routings",
@@ -58,10 +63,11 @@ parser.add_argument(
     default="all",
     help="Comma-separated subset. CELER: l1_l2,l1_l2h_l2l. CopCo: all,l1_dysl,l1_l2.",
 )
-parser.add_argument("--output_suffix", default="", help=argparse.SUPPRESS)
 # parser.add_argument("--max_pred_len", type=int, default=None)
 
+
 args = parser.parse_args()
+
 
 base_folder = args.base_folder
 GPU = args.gpu
@@ -74,7 +80,7 @@ if args.test_populations:
 
 OUT_CSV = os.path.join(
     base_folder,
-    f'{args.dataset}_population_eval_summary_all_all_{args.test_mode}{args.output_suffix}.csv',
+    f'{args.dataset}_population_eval_summary_all_all_{args.test_mode}.csv',
 )
 
 def get_device(gpu=GPU):
@@ -84,8 +90,8 @@ def get_device(gpu=GPU):
     if torch.cuda.is_available():
         device = f"cuda:{gpu}"
         torch.cuda.set_device(gpu)
-    # else:
-    #     device = "cpu"
+    else:
+        device = "cpu"
 
     print("Device:", device)
     return device
@@ -99,6 +105,8 @@ def strat_labels_from_utils(reader_list, group_split):
     if args.dataset =='copco':
         L2 = set(load_copco_participant_group("L2")) & reader_set
         dys = set(load_copco_participant_group("dyslexic")) & reader_set
+        dysl_sev = set(load_copco_participant_group("dysl_sev")) & reader_set
+        dysl_nsev = set(load_copco_participant_group("dysl_nsev")) & reader_set
         L1 = set(load_copco_participant_group("L1")) & reader_set
 
         labels = []
@@ -114,6 +122,13 @@ def strat_labels_from_utils(reader_list, group_split):
                 labels.append(0 if r in L2 else 1)
             elif group_split == "dyslexic":
                 labels.append(1 if r in dys else 0)
+            elif group_split == "L1_dysl_sev_dysl_nsev":
+                if r in dysl_sev:
+                    labels.append(0)
+                elif r in dysl_nsev:
+                    labels.append(1)
+                else:
+                    labels.append(2)
             else:
                 raise ValueError(group_split)
 
@@ -142,7 +157,7 @@ def strat_labels_from_utils(reader_list, group_split):
                     labels.append(1)
 
             # for non-binary split (L1, L2h, L2l): L1 as 0, L2h are labeled as 1, L2h are labeled as 2
-            elif group_split == "L1,L2h,L2l":
+            elif group_split == "L1_L2h_L2l":
                 if r in L1:
                     labels.append(0)
                 elif r in L2_high_pr:
@@ -164,6 +179,8 @@ def group_id_to_name(cf):
     if dataset == "copco":
         if gs == "L1_dysl_L2":
             return {0: "L1_non_dys", 1: "L1_dys", 2: "L2"}
+        if gs == "L1_dysl_sev_dysl_nsev":
+            return {0: "dysl_sev", 1: "dysl_nsev", 2: "L1_non_dys"}
         if gs == "L1":
             return {1: "L1", 0: "L2"}
         if gs == "dyslexic":
@@ -171,7 +188,7 @@ def group_id_to_name(cf):
     elif dataset == "celer":
         if gs == "L1_L2":
             return {0: "L2", 1: "L1"}
-        if gs == "L1,L2h,L2l":
+        if gs == "L1_L2h_L2l":
             return {0: "L1", 1: "L2_high", 2: "L2_low"}
 
     return {}
@@ -206,6 +223,8 @@ def get_reader_list(train_population):
             return load_copco_participant_group("all")
         elif train_population == "L1, dyslexic":
             return load_copco_participant_group("L1, dyslexic")
+        elif train_population == "L1, dysl_sev, dysl_nsev":
+            return load_copco_participant_group("L1, dysl_sev, dysl_nsev")
         elif train_population == "non-dyslexic":
             return load_copco_participant_group("non-dyslexic")
         else:
@@ -227,6 +246,10 @@ def get_test_reader_list(test_population, reader_list):
             return reader_list
         elif test_population == "dyslexic":
             return load_copco_participant_group("dyslexic")
+        elif test_population == "dysl_sev":
+            return load_copco_participant_group("dysl_sev")
+        elif test_population == "dysl_nsev":
+            return load_copco_participant_group("dysl_nsev")
         elif test_population == "L1":
             return load_copco_participant_group("L1")
         elif test_population == "L2":
@@ -260,6 +283,15 @@ def get_checkpoint_path(save_data_folder,
 
 
     dataset_name = dataset.upper()
+    if more == "group_emb":
+        return os.path.join(
+            save_data_folder,
+            f"CELoss_{dataset_name}_baseline_routing_group_emb_"
+            f"{train_population}_groups_{test_mode}_eyettention_group_emb_"
+            f"{atten_type}_newloss_fold{fold_indx}.pth",
+        )
+        if os.path.exists(current_path):
+            return current_path
 
     if more is None:
         if test_mode == "subject":
@@ -297,6 +329,15 @@ def get_original_result_path(save_data_folder,
     These were saved during the original all-population evaluation.
     """
     dataset_name = dataset.upper()
+    if more == "group_emb":
+        return os.path.join(
+            save_data_folder,
+            f"res_{dataset_name}_baseline_routing_group_emb_"
+            f"{train_population}_groups_all_test_{test_mode}_"
+            f"eyettention_group_emb_{atten_type}_newloss_fold{fold_indx}.pickle",
+        )
+
+    
 
     if more is None:
         if test_mode == "subject":
@@ -457,7 +498,7 @@ def model_test(
     atten_type = "local-g"
     scanpath_gen_flag = False
     routing = get_routing_name(decoder, query)
-    routing_label = "baseline" if more is None else routing
+    routing_label = "baseline" if more in {None, "group_emb"} else routing
     more_label = "baseline" if more is None else more
 
     le = LabelEncoder()
@@ -604,7 +645,7 @@ def model_test(
             device,
         )
 
-        dnn = MoRe(cf)
+        dnn = EyettentionGroupEmbedding(cf) if more == "group_emb" else MoRe(cf)
 
         ckpt_path = get_checkpoint_path(
             save_data_folder,
@@ -793,16 +834,23 @@ def model_test(
         }
         # dataset_name = dataset.upper()
 
-        res_path = os.path.join(
-            save_data_folder,
-            (
+        if more is None:
+            res_name = (
                 f"res_{dataset_name}_baseline_{train_population}_groups_"
                 f"{test_population}_test_{test_mode}_eyettention_{atten_type}_newloss_fold{fold_indx}.pickle"
-                if more is None
-                else f"res_{dataset_name}_{routing}_routing_{more}_{train_population}_groups_"
+            )
+        elif more == "group_emb":
+            res_name = (
+                f"res_{dataset_name}_baseline_routing_group_emb_{train_population}_groups_"
+                f"{test_population}_test_{test_mode}_eyettention_group_emb_"
+                f"{atten_type}_newloss_fold{fold_indx}.pickle"
+            )
+        else:
+            res_name = (
+                f"res_{dataset_name}_{routing}_routing_{more}_{train_population}_groups_"
                 f"{test_population}_test_{test_mode}_eyettention_{atten_type}_newloss_fold{fold_indx}.pickle"
-            ),
-        )
+            )
+        res_path = os.path.join(save_data_folder, res_name)
 
         with open(res_path, "wb") as handle:
             pickle.dump(fold_result, handle, protocol=pickle.HIGHEST_PROTOCOL)
@@ -862,16 +910,23 @@ def model_test(
             "fold_batches": fold_batch_list,
         }
 
-        scanpath_path = os.path.join(
-            save_data_folder,
-            (
+        if more is None:
+            scanpath_name = (
                 f"{dataset_name}_baseline_{train_population}_groups_"
                 f"test_{test_population}_scanpath_generation_eyettention_{test_mode}_{atten_type}.pickle"
-                if more is None
-                else f"{dataset_name}_{routing}_routing_{more}_{train_population}_groups_"
+            )
+        elif more == "group_emb":
+            scanpath_name = (
+                f"{dataset_name}_baseline_routing_group_emb_{train_population}_groups_"
+                f"test_{test_population}_scanpath_generation_eyettention_group_emb_"
+                f"{test_mode}_{atten_type}.pickle"
+            )
+        else:
+            scanpath_name = (
+                f"{dataset_name}_{routing}_routing_{more}_{train_population}_groups_"
                 f"test_{test_population}_scanpath_generation_eyettention_{test_mode}_{atten_type}.pickle"
-            ),
-        )
+            )
+        scanpath_path = os.path.join(save_data_folder, scanpath_name)
 
         with open(scanpath_path, "wb") as handle:
             pickle.dump(scanpath_dic, handle, protocol=pickle.HIGHEST_PROTOCOL)
@@ -885,6 +940,7 @@ def model_test(
 if __name__ == "__main__":
     more_folder = {
         None: "baseline",
+        "group_emb": "eyettention_group_emb",
         "more_hard": "hard",
         "more_hard_shared": "hard_shared",
         "more_soft": "soft",
@@ -959,6 +1015,13 @@ if __name__ == "__main__":
                 "test_populations": ["all", "L1", "L2"]
                 # "test_populations": ["L1", "L2"],
             },
+            {
+                "split_name": "l1_dysl_sev_dysl_nsev",
+                "train_population": "L1, dysl_sev, dysl_nsev",
+                "group_split": "L1_dysl_sev_dysl_nsev",
+                "subfolder": "l1_dysl_sev_dysl_nsev",
+                "test_populations": ["all", "L1", "dysl_sev", "dysl_nsev"],
+            },
         ]
 
     elif args.dataset == 'celer':
@@ -976,8 +1039,8 @@ if __name__ == "__main__":
             {
                 "split_name": "l1_l2h_l2l",
                 "train_population": "all",
-                "group_split": "L1,L2h,L2l",
-                "subfolder": "L1,L2h,L2l",
+                "group_split": "L1_L2h_L2l",
+                "subfolder": "L1_L2h_L2l",
                 "test_populations": ["all", "L1", "L2", "L2_high",'L2_low'],
             }
         ]
@@ -992,13 +1055,15 @@ if __name__ == "__main__":
         #         },
         #         {
         #             "train_population": "all",
-        #             "group_split": "L1,L2h,L2l",
-        #             "subfolder": "L1,L2h,L2l",
+        #             "group_split": "L1_L2h_L2l",
+        #             "subfolder": "L1_L2h_L2l",
         #             "test_populations": ["all"],
         #         }
         #     ]
 
     def parse_csv_filter(raw_value, allowed_values, label):
+        if raw_value == "none":
+            return []
         if raw_value == "all":
             return list(allowed_values)
         values = [value.strip() for value in raw_value.split(",") if value.strip()]
@@ -1017,6 +1082,10 @@ if __name__ == "__main__":
         (more_cli_map[name], more_folder[more_cli_map[name]], name)
         for name in more_names
     ]
+    if args.include_group_embedding_baseline and not any(more == "group_emb" for more, _, _ in selected_more):
+        selected_more.append(("group_emb", more_folder["group_emb"], "eyettention_group_emb"))
+    if args.model_variant == "reduced" and any(more == "group_emb" for more, _, _ in selected_more):
+        raise ValueError("group_emb baseline is currently supported with --model_variant full.")
     routing_names = parse_csv_filter(args.routings, routing_cli_map.keys(), "routing")
     selected_routings = [routing_cli_map[name] for name in routing_names]
     split_names = parse_split_filter(
@@ -1054,7 +1123,7 @@ if __name__ == "__main__":
         jobs = []
         for more, _, more_name in selected_more:
             for setting in selected_settings:
-                routing_iter = [baseline_routing_config] if more is None else selected_routings
+                routing_iter = [baseline_routing_config] if more in {None, "group_emb"} else selected_routings
                 for rconf in routing_iter:
                     suffix = f"_{more_name}_{setting['split_name']}_{rconf['routing']}"
                     cmd = [
@@ -1070,14 +1139,16 @@ if __name__ == "__main__":
                         "{gpu}",
                         "--base_folder",
                         base_folder,
-                        "--more",
-                        more_name,
                         "--splits",
                         setting["split_name"],
                         "--output_suffix",
                         suffix,
                     ]
-                    if more is not None:
+                    if more == "group_emb":
+                        cmd.extend(["--more", "none", "--include_group_embedding_baseline"])
+                    else:
+                        cmd.extend(["--more", more_name])
+                    if more not in {None, "group_emb"}:
                         cmd.extend(["--routings", rconf["routing"]])
                     if args.test_populations:
                         cmd.extend(["--test_populations", args.test_populations])
@@ -1173,7 +1244,7 @@ if __name__ == "__main__":
             else:
                 save_data_folder = os.path.join(base_folder, folder, setting["subfolder"])
 
-            routing_iter = [baseline_routing_config] if more is None else selected_routings
+            routing_iter = [baseline_routing_config] if more in {None, "group_emb"} else selected_routings
             for rconf in routing_iter:
                 for test_population in setting["test_populations"]:
                     rows = model_test(
