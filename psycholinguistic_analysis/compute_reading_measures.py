@@ -165,7 +165,6 @@ def compute_reding_measures (corpus, word_df, fix_df):
             copco_word_df["wordid"],
         ))
 
-        # Default values follow your CELER logic.
         regressions_dict = dict(map(lambda id_tuple: (id_tuple, 0), sent_word_ids_list))
         first_pass_fix_dict = dict(map(lambda id_tuple: (id_tuple, 0), sent_word_ids_list))
         total_fix_count_dict = {}
@@ -293,7 +292,7 @@ def compute_reding_measures (corpus, word_df, fix_df):
             how="left",
         )
 
-        # CELER has no dyslexia group, so assign a negative dyslexia label
+        # CELER has no dyslexia group, so assign a negative dyslexia label (not used in the psycholinguistic analysis)
         word_df["dyslexia"] = 0
 
         # make a list with all the reader_id, sentence and word_ids --> unique identifiers
