@@ -10,6 +10,11 @@ MoRe extends scanpath generation with reader-group-conditioned routing. The code
 .
 +-- evaluation scripts/
 |   +-- test_models.py
++-- psycholinguistic_analysis/
+|   +-- compute_reading_measures.py
+|   +-- compute_synthetic_reading_measures.py
+|   +-- psycho_analysis.R
+|   +-- word_feat_annotations.py
 +-- models/
 |   +-- model.py
 |   +-- model_reduced_params.py
