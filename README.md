@@ -218,3 +218,15 @@ dominant_weight
 ```
 
 The PNG files uploaded to the release folder visualize expert weights by dataset, setting, group split, fold, routing component, and layer (query vs decoder).
+
+# Citation
+
+```bibtex
+@inproceedings{bondar-eacl-more,
+  author    = {Bondar, Anna and Reich, David Robert and J{\"a}ger, Lena Ann},
+  title     = {{Mixture-of-Readers (MoRe)}: Enabling Scanpath Generation for Different Reader Groups},
+  booktitle = {accepted to Findings of the Association for Computational Linguistics: EACL 2027},
+  year      = {2027},
+  publisher = {Association for Computational Linguistics},
+}
+```
