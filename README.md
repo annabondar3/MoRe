@@ -1,4 +1,4 @@
-# MoRe
+# MoRe :ocean:
 
 [![arXiv Paper](https://img.shields.io/badge/paper-link-blue)](https://arxiv.org/abs/2612.03499) [![Hugging Face Model](https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface)](https://huggingface.co/annabondar/MoRe)
 
