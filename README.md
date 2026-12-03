@@ -6,7 +6,7 @@
 
 This repository contains code for training and evaluating the models presented in the paper **"Mixture-of-Readers (MoRe): Enabling Scanpath Generation for Different Reader Groups"**, as well as model weights and expert-choice analysis outputs.
 
-MoRe extends scanpath generation with reader-group-conditioned routing. The code supports experiments on the CELER and CopCo eye-tracking corpora, including new-text and new-reader evaluation settings.
+MoRe is based on Eyettention, it extends scanpath generation with reader-group-conditioned routing. The code supports experiments on the CELER and CopCo eye-tracking corpora, including new-text and new-reader evaluation settings.
 
 ## Repository Structure
 
