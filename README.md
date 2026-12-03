@@ -1,6 +1,7 @@
 # MoRe :ocean:
 
-[![arXiv Paper](https://img.shields.io/badge/paper-link-blue)](https://arxiv.org/abs/2612.03499) [![Hugging Face Model](https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface)](https://huggingface.co/annabondar/MoRe)
+[![arXiv Paper](https://img.shields.io/badge/paper-link-blue)](https://arxiv.org/abs/2612.03499) [![Hugging Face Model](https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface)](https://huggingface.co/annabondar/MoRe) [![Intepretability Plots](https://img.shields.io/badge/Interpretability_plots%20-link-green)](https://github.com/annabondar3/MoRe/releases/tag/MoRe)
+
 
 
 This repository contains code for training and evaluating the models presented in the paper **"Mixture-of-Readers (MoRe): Enabling Scanpath Generation for Different Reader Groups"**, as well as model weights and expert-choice analysis outputs.
