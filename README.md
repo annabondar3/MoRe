@@ -1,5 +1,8 @@
 # MoRe
 
+[![arXiv Paper](https://img.shields.io/badge/paper-link-blue)](https://arxiv.org/abs/2612.03499) [![Hugging Face Model](https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface)](https://huggingface.co/annabondar/MoRe)
+
+
 This repository contains code for training and evaluating the models presented in the paper **"Mixture-of-Readers (MoRe): Enabling Scanpath Generation for Different Reader Groups"**, as well as model weights and expert-choice analysis outputs.
 
 MoRe extends scanpath generation with reader-group-conditioned routing. The code supports experiments on the CELER and CopCo eye-tracking corpora, including new-text and new-reader evaluation settings.
