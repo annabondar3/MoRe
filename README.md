@@ -8,6 +8,8 @@ This repository contains code for training and evaluating the models presented i
 
 MoRe is based on Eyettention, it extends scanpath generation with reader-group-conditioned routing. The code supports experiments on the CELER and CopCo eye-tracking corpora, including new-text and new-reader evaluation settings.
 
+<img width="6376" height="3519" alt="MoRe_fig (3)" src="https://github.com/user-attachments/assets/9398119e-b9ca-4aee-adce-18a96b4a256a" />
+
 ## Repository Structure
 
 ```text
